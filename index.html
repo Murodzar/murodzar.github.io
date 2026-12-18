@@ -6,6 +6,7 @@
 <title>Murod Gold</title>
 <meta name="description" content="Murod Gold — Zargarlik buyurtmalar boshqaruvi">
 <meta name="theme-color" content="#c9a84c">
+<meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MurodGold">
@@ -1428,14 +1429,33 @@ function safeImgs(arr) {
 // ===== TELEGRAM XABAR =====
 // Markdown belgilarini ekranlash: ism/tavsifda _ * ` [ bo'lsa Telegram xabarni rad etardi
 function tgEsc(s) { return String(s==null?'':s).replace(/([_*`\[])/g,'\\$1'); }
+// Avval serverdagi tg-send funksiyasi (token serverda), u hali o'rnatilmagan bo'lsa — eski yo'l.
+// body: oddiy obyekt (JSON) yoki FormData (fayl yuborish uchun)
+async function tgCall(method, body) {
+  const isForm = body instanceof FormData;
+  try {
+    const {data: s} = await sb.auth.getSession();
+    const res = await fetch(TG_FUNC_URL + '?method=' + method, {
+      method: 'POST',
+      headers: Object.assign({apikey: SUPABASE_KEY, Authorization: 'Bearer ' + (s?.session?.access_token || SUPABASE_KEY)},
+        isForm ? {} : {'Content-Type': 'application/json'}),
+      body: isForm ? body : JSON.stringify(body)
+    });
+    const j = await res.json().catch(() => ({ok:false, description:'HTTP ' + res.status}));
+    if(res.ok || !TG_BOT_TOKEN) return j;
+  } catch(e) { console.warn('tg-send funksiyasi ishlamadi:', e); }
+  if(!TG_BOT_TOKEN) return {ok:false, description:'tg-send funksiyasi ishlamadi'};
+  const res = await fetch('https://api.telegram.org/bot' + TG_BOT_TOKEN + '/' + method, {
+    method: 'POST',
+    headers: isForm ? {} : {'Content-Type': 'application/json'},
+    body: isForm ? body : JSON.stringify(body)
+  });
+  return await res.json();
+}
 async function sendTelegram(msg) {
   try {
-    const res = await fetch(`https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({chat_id: TG_GROUP_CHAT_ID, text: msg, parse_mode: 'Markdown'})
-    });
-    if(!res.ok) console.error('TG xato:', res.status, await res.text());
+    const r = await tgCall('sendMessage', {chat_id: TG_GROUP_CHAT_ID, text: msg, parse_mode: 'Markdown'});
+    if(!r || !r.ok) console.error('TG xato:', r);
   } catch(e) { console.log('TG error:', e); }
 }
 
@@ -1546,14 +1566,16 @@ window.addEventListener('popstate', function(e) {
 // ===== CONFIG =====
 const ADMIN_PIN_HASH = 'dcc83dd4bead47680ef7aca4f9038763970dca33cf9d5c6a024a8ed6e883a907';
 const USTA_PIN_HASH  = '98a866b9a7dcd16abe14a6960bea8aa8c48ee8f5e856bda2c838e50c07ffb7e8';
-// DIQQAT: Bu token brauzerda ochiq turibdi — istalgan odam ko'rishi mumkin.
-// Tavsiya: Supabase Edge Function orqali yuborish (token serverda qoladi).
+// DIQQAT: tg-send funksiyasi o'rnatilgach bu qatorni '' qiling va tokenni BotFather'da yangilang.
 const TG_BOT_TOKEN = '8535445836:AAHkniWDqi25cLPDutKQY5valMv_naeQ1PI';
 const TG_GROUP_CHAT_ID = '-1003998737387';
 const TG_BACKUP_CHAT_ID = '244117895';
 // AI katalog Edge Function manzili (deploy qilingach to'ldiring)
 const AI_FUNC_URL = 'https://rztbawzfeqqtpbifkgjd.supabase.co/functions/v1/ai-katalog';
 const AI_GROUP_URL = 'https://rztbawzfeqqtpbifkgjd.supabase.co/functions/v1/ai-group';
+const TG_FUNC_URL = 'https://rztbawzfeqqtpbifkgjd.supabase.co/functions/v1/tg-send';
+// Supabase Auth foydalanuvchilari (parol = panel paroli). supabase/README.md ga qarang
+const AUTH_EMAIL = {admin: 'admin@murodgold.com', usta: 'usta@murodgold.com'};
 
 async function hashPin(pin) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pin));
@@ -1604,6 +1626,19 @@ function initPhone(id, val) {
 }
 
 // ===== SUPABASE HELPERS =====
+// Supabase bitta so'rovda ko'pi bilan 1000 qator beradi — qolganini sahifalab olamiz
+async function fetchAll(table, cols) {
+  const PAGE = 1000, out = [];
+  for(let from = 0; ; from += PAGE) {
+    const {data, error} = await sb.from(table).select(cols || '*')
+      .order('created_at', {ascending:false}).order('id', {ascending:true})
+      .range(from, from + PAGE - 1);
+    if(error) return {data: out.length ? out : null, error};
+    out.push(...(data || []));
+    if(!data || data.length < PAGE) break;
+  }
+  return {data: out, error: null};
+}
 async function dbLoad(table) {
   try {
     const {data,error} = await sb.from(table).select('*').order('created_at',{ascending:false});
@@ -1633,9 +1668,9 @@ async function loadAll() {
   try {
     // 1-bosqich: rasmsiz tez yuklash
     const [oRes,cRes,nRes] = await Promise.all([
-      sb.from('orders').select('*').order('created_at',{ascending:false}),
-      sb.from('catalog').select('id,name,category,metal,description,created_at').order('created_at',{ascending:false}),
-      sb.from('notes').select('*').order('created_at',{ascending:false})
+      fetchAll('orders'),
+      fetchAll('catalog', 'id,name,category,metal,description,created_at'),
+      fetchAll('notes')
     ]);
     orders = (oRes.data||[]).map(o=>({...o, images:[]}));
     catalog = (cRes.data||[]).map(c=>({...c, images:[]}));
@@ -1666,11 +1701,13 @@ async function loadAllImages() {
     // Catalog rasmlari
     const catIds = catalog.map(c=>c.id);
     if(catIds.length) {
-      const {data} = await sb.from('catalog').select('id,images').in('id',catIds);
-      if(data) data.forEach(row=>{
-        const idx=catalog.findIndex(c=>c.id===row.id);
-        if(idx>-1) { catalog[idx].images=row.images||[]; catalog[idx]._imgs=true; }
-      });
+      for(let i=0;i<catIds.length;i+=30) {
+        const {data} = await sb.from('catalog').select('id,images').in('id',catIds.slice(i,i+30));
+        if(data) data.forEach(row=>{
+          const idx=catalog.findIndex(c=>c.id===row.id);
+          if(idx>-1) { catalog[idx].images=row.images||[]; catalog[idx]._imgs=true; }
+        });
+      }
       const s3=document.getElementById('admin-catalog');
       if(s3&&s3.classList.contains('active')) renderCatalog();
     }
@@ -1703,7 +1740,7 @@ function showScreen(id) {
   document.body.scrollTop = 0;
   document.documentElement.scrollTop = 0;
 }
-function goLogin() { currentRole=null; showScreen('login'); history.pushState({screen:'login'}, '', ''); }
+function goLogin() { currentRole=null; try{ sb.auth.signOut(); }catch(e){} showScreen('login'); history.pushState({screen:'login'}, '', ''); }
 async function goAdmin() {
   showScreen('admin');
   history.pushState({screen:'admin'}, '', '');
@@ -1738,21 +1775,26 @@ function checkPin(el) {
   document.getElementById('pin-error').style.display='none';
   // auto-submit olib tashlandi
 }
+// Bazaga server tomonda kirish. Foydalanuvchi hali yaratilmagan bo'lsa — eski usulda davom etadi
+async function authSignIn(role, pin) {
+  try {
+    const r = await Promise.race([
+      sb.auth.signInWithPassword({email: AUTH_EMAIL[role], password: pin}),
+      new Promise(res => setTimeout(() => res({error: {message: 'timeout'}}), 6000))
+    ]);
+    if(r.error) console.warn('Supabase Auth:', r.error.message);
+  } catch(e) { console.warn('Supabase Auth:', e); }
+}
 async function submitPin() {
   const v = document.getElementById('pin-input').value;
   const h = await hashPin(v);
   document.getElementById('pin-input').value='';
-  if(h === ADMIN_PIN_HASH) {
-    currentRole='admin';
-    document.getElementById('pin-wrap').classList.remove('show');
-    goAdmin();
-  } else if(h === USTA_PIN_HASH) {
-    currentRole='usta';
-    document.getElementById('pin-wrap').classList.remove('show');
-    goAdmin();
-  } else {
-    document.getElementById('pin-error').style.display='block';
-  }
+  const role = h === ADMIN_PIN_HASH ? 'admin' : h === USTA_PIN_HASH ? 'usta' : null;
+  if(!role) { document.getElementById('pin-error').style.display='block'; return; }
+  currentRole = role;
+  document.getElementById('pin-wrap').classList.remove('show');
+  await authSignIn(role, v);
+  goAdmin();
 }
 
 function isAdmin() { return currentRole==='admin'; }
@@ -2538,9 +2580,7 @@ let currentRemontFilter = 'faol';
 async function loadRemont() {
   try {
     // Rasmsiz tez yuklash
-    const {data,error} = await sb.from('remont')
-      .select('id,client,phone,item,problem,metal,status,price,due_date,created_at,updated_at')
-      .order('created_at',{ascending:false});
+    const {data,error} = await fetchAll('remont', 'id,client,phone,item,problem,metal,status,price,due_date,created_at,updated_at');
     if(error){console.error('remont:',error);remont=[];}
     else remont=(data||[]).map(r=>({...r,images:[]}));
     renderRemont();
@@ -2729,9 +2769,7 @@ let signatureCanvas, signatureCtx, isDrawing = false;
 async function loadXarid() {
   try {
     // 1-bosqich: rasmsiz tez yuklash — statistika va ro'yxat darhol ishlaydi
-    const {data,error} = await sb.from('xarid')
-      .select('id,name,phone,passport,date,metal_type,gram,price_gram,total,note,status,created_at')
-      .order('created_at',{ascending:false});
+    const {data,error} = await fetchAll('xarid', 'id,name,phone,passport,date,metal_type,gram,price_gram,total,note,status,created_at');
     if(error){console.error('xarid:',error.message);xaridList=[];}
     else xaridList=(data||[]).map(x=>({...x, images:[], signature:null}));
     renderXarid();
@@ -2930,6 +2968,8 @@ async function saveXarid() {
   try {
     if(editingXaridId) {
       data.id = editingXaridId;
+      const old = xaridList.find(x=>x.id===editingXaridId);
+      if(old && !old._imgsChecked && !data.images.length) delete data.images;
       await dbSave('xarid', data);
       const i = xaridList.findIndex(x=>x.id===editingXaridId);
       xaridList[i] = {...xaridList[i], ...data};
@@ -3157,13 +3197,35 @@ let currentQarzFilter = 'hammasi';
 async function loadQarz() {
   try {
     // Rasmsiz tez yuklash (signature ham katta — alohida)
-    const {data,error} = await sb.from('qarz')
-      .select('id,name,phone,passport,date,metal,gram,qiymat,total,tolandan,qoldiq,return_date,status,note,created_at,updated_at')
-      .order('created_at',{ascending:false});
+    const {data,error} = await fetchAll('qarz', 'id,name,phone,passport,date,metal,gram,qiymat,total,tolandan,qoldiq,return_date,status,note,created_at,updated_at');
     if(error){qarzList=[];}
     else qarzList=(data||[]).map(q=>({...q,images:[],signature:null}));
     renderQarz();
+    loadQarzExtras();
   } catch(e){qarzList=[];renderQarz();}
+}
+
+// Imzo va rasmlarni fonda yuklash (kartada va shartnomada ko'rinishi uchun)
+async function loadQarzExtras() {
+  try {
+    const ids = qarzList.map(x=>x.id);
+    for(let i=0;i<ids.length;i+=30) {
+      const {data} = await sb.from('qarz').select('id,images,signature').in('id', ids.slice(i,i+30));
+      if(data) data.forEach(row=>{
+        const k = qarzList.findIndex(x=>x.id===row.id);
+        if(k>-1) qarzList[k] = {...qarzList[k], images:row.images||[], signature:row.signature, _imgs:true};
+      });
+    }
+    const sec=document.getElementById('admin-qarz');
+    if(sec&&sec.classList.contains('active')) renderQarz();
+  } catch(e){console.error('loadQarzExtras:',e);}
+}
+async function ensureQarzExtras(q) {
+  if(!q || q._imgs) return;
+  try {
+    const {data} = await sb.from('qarz').select('images,signature').eq('id',q.id).single();
+    if(data) { q.images=data.images||[]; q.signature=data.signature; q._imgs=true; }
+  } catch(e){}
 }
 
 async function openQarzModal(id=null) {
@@ -3184,16 +3246,7 @@ async function openQarzModal(id=null) {
   document.getElementById('q-status').value=q?.status||'faol';
   document.getElementById('q-note').value=q?.note||'';
   // Images+signature on-demand
-  if(id && q && !q.signature) {
-    try {
-      const {data} = await sb.from('qarz').select('images,signature').eq('id',id).single();
-      if(data) {
-        q.images=data.images||[]; q.signature=data.signature;
-        const idx=qarzList.findIndex(x=>x.id===id);
-        if(idx>-1) qarzList[idx]={...qarzList[idx],images:q.images,signature:q.signature};
-      }
-    } catch(e){}
-  }
+  if(id && q) await ensureQarzExtras(q);
   if(q?.images) qarzImgs=[...q.images];
   renderQarzPreviews();
   openModal('qarz-modal');
@@ -3252,8 +3305,8 @@ async function saveQarz(){
   btn.textContent='Saqlanmoqda...';btn.disabled=true;
   const data={name,phone,passport,date:document.getElementById('q-date').value||localDate(),metal,gram,qiymat:parseFloat(document.getElementById('q-qiymat').value)||null,total:parseFloat(document.getElementById('q-total').value)||null,tolandan:parseFloat(document.getElementById('q-tolangan').value)||null,qoldiq:parseFloat(document.getElementById('q-qoldiq').value)||null,return_date:document.getElementById('q-return-date').value||null,status:document.getElementById('q-status').value,note:document.getElementById('q-note').value.trim(),images:safeImgs(qarzImgs),signature:getQarzSig(),updated_at:new Date().toISOString()};
   try {
-    if(editingQarzId){data.id=editingQarzId;await dbSave('qarz',data);const i=qarzList.findIndex(x=>x.id===editingQarzId);qarzList[i]={...qarzList[i],...data};}
-    else{data.id=uid();data.created_at=new Date().toISOString();await dbSave('qarz',data);qarzList.unshift(data);}
+    if(editingQarzId){data.id=editingQarzId;const old=qarzList.find(x=>x.id===editingQarzId);if(old&&!old._imgs&&!data.images.length){delete data.images;}await dbSave('qarz',data);const i=qarzList.findIndex(x=>x.id===editingQarzId);qarzList[i]={...qarzList[i],...data};}
+    else{data.id=uid();data.created_at=new Date().toISOString();await dbSave('qarz',data);qarzList.unshift({...data,_imgs:true});}
     renderQarz();closeModal('qarz-modal');
   } catch(e) {
     alert('❌ Saqlashda xato:\n' + e.message);
@@ -3322,11 +3375,12 @@ function renderQarz(){
   }).join('');
 }
 
-function printQarz(id){
+async function printQarz(id){
   const q=qarzList.find(x=>x.id===id);
   if(!q)return;
   const win=window.open('','_blank');
   if(!win){alert('Popup bloklangan!');return;}
+  if(!q._imgs){ win.document.write('Yuklanmoqda...'); await ensureQarzExtras(q); win.document.open(); }
   win.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><style>body{font-family:Georgia,serif;max-width:420px;margin:20px auto;color:#1a1410;padding:0 16px;}h2{text-align:center;color:#c9a84c;font-size:20px;margin-bottom:4px;}.sub{text-align:center;font-size:10px;color:#6b5a3e;margin-bottom:16px;}.divider{border-top:1px solid #c9a84c;margin:10px 0;}.row{display:flex;justify-content:space-between;margin-bottom:6px;font-size:12px;}.label{color:#6b5a3e;}.value{font-weight:bold;text-align:right;}.shartnoma{background:#fff8e1;border:1px solid #c9a84c;padding:12px;margin:12px 0;font-size:12px;line-height:1.8;}@media print{button{display:none!important;}}</style></head><body>'
     +'<h2>MURAD JEWELLERY</h2><div class="sub">QARZ SHARTNOMASI</div>'
     +'<div class="divider"></div>'
@@ -3438,14 +3492,11 @@ async function exportBackup() {
   const btn = document.querySelector('[onclick="exportBackup()"]');
   if(btn) { btn.textContent = '...'; btn.disabled = true; }
   try {
-    const [o, r, x, q, c, n] = await Promise.all([
-      sb.from('orders').select('*').order('created_at',{ascending:false}).then(d=>d.data||[]),
-      sb.from('remont').select('*').order('created_at',{ascending:false}).then(d=>d.data||[]),
-      sb.from('xarid').select('id,name,phone,passport,date,metal_type,gram,price_gram,total,note,status,images,signature,created_at').order('created_at',{ascending:false}).then(d=>d.data||[]),
-      sb.from('qarz').select('id,name,phone,passport,date,metal,gram,qiymat,total,tolandan,qoldiq,return_date,status,note,created_at,updated_at').order('created_at',{ascending:false}).then(d=>d.data||[]),
-      sb.from('catalog').select('*').order('created_at',{ascending:false}).then(d=>d.data||[]),
-      sb.from('notes').select('*').order('created_at',{ascending:false}).then(d=>d.data||[])
-    ]);
+    const tables = ['orders','remont','xarid','qarz','catalog','notes'];
+    const res = await Promise.all(tables.map(t => fetchAll(t)));
+    const bad = res.findIndex(r => r.error);
+    if(bad > -1) throw new Error(tables[bad] + ': ' + res[bad].error.message);
+    const [o, r, x, q, c, n] = res.map(r => r.data || []);
     const date = new Date().toISOString().slice(0,10);
     const backup = { exported_at: new Date().toISOString(), version: '1.0',
       data: { orders: o, remont: r, xarid: x, qarz: q, catalog: c, notes: n } };
@@ -3455,9 +3506,8 @@ async function exportBackup() {
     const fd = new FormData();
     fd.append('chat_id', TG_BACKUP_CHAT_ID);
     fd.append('document', blob, filename);
-    fd.append('caption', '💾 Murad Jewellery Backup\n📅 ' + date + '\n\n📦 Buyurtmalar: ' + o.length + '\n🔧 Remont: ' + r.length + '\n🥇 Xarid: ' + x.length + '\n💰 Qarz: ' + q.length);
-    const res = await fetch('https://api.telegram.org/bot' + TG_BOT_TOKEN + '/sendDocument', { method:'POST', body:fd });
-    const result = await res.json();
+    fd.append('caption', '💾 Murad Jewellery Backup\n📅 ' + date + '\n\n📦 Buyurtmalar: ' + o.length + '\n🔧 Remont: ' + r.length + '\n🥇 Xarid: ' + x.length + '\n💰 Qarz: ' + q.length + '\n🏺 Katalog: ' + c.length);
+    const result = await tgCall('sendDocument', fd);
     if(result.ok) { alert('Backup Telegram Saved Messages ga yuborildi!'); }
     else { throw new Error(result.description || 'Telegram xato'); }
   } catch(e) { alert('Xato: ' + e.message); }

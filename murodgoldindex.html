@@ -9,8 +9,8 @@
 <meta property="og:title" content="Murad Jewellery — Qo'lda yasalgan zargarlik">
 <meta property="og:description" content="G'allaorol zargarlik atelyesi. Buyurtma asosida yaratilgan oltin va kumush buyumlar. 15+ yillik tajriba.">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://murodgold.com/">
-<link rel="canonical" href="https://murodgold.com/">
+<meta property="og:url" content="https://murodgold.com/murodgoldindex.html">
+<link rel="canonical" href="https://murodgold.com/murodgoldindex.html">
 <meta property="og:site_name" content="Murad Jewellery">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Murad Jewellery">
@@ -22,7 +22,7 @@
   "@type":"LocalBusiness",
   "name":"Murad Jewellery",
   "description":"G'allaorol tilla dokon va zargar ustasi. Tilla uzuk, oltin sirg'a, kumush buyumlar buyurtma asosida yasash, ta'mirlash, lazer yozish. 15+ yillik tajriba. Jizzax, Samarqand, Toshkent va butun O'zbekiston bo'ylab yetkazib berish.",
-  "url":"https://murodgold.com/",
+  "url":"https://murodgold.com/murodgoldindex.html",
   "telephone":["+998956279999"],
   "address":{"@type":"PostalAddress","addressLocality":"G'allaorol","addressRegion":"Jizzax viloyati","addressCountry":"UZ"},
   "areaServed":["Jizzax","Samarqand","Toshkent","O'zbekiston"],
@@ -903,8 +903,14 @@ let catalog=[],catFilter='hammasi';
 
 async function loadCatalog(){
   try{
-    const {data}=await sb.from('catalog').select('id,name,category,metal,item_type,created_at').order('created_at',{ascending:false});
-    catalog=(data||[]).map(c=>({...c,images:[]}));
+    const data=[];
+    for(let from=0;;from+=1000){
+      const {data:pg,error}=await sb.from('catalog').select('id,name,category,metal,item_type,created_at').order('created_at',{ascending:false}).order('id',{ascending:true}).range(from,from+999);
+      if(error)throw error;
+      data.push(...(pg||[]));
+      if(!pg||pg.length<1000)break;
+    }
+    catalog=data.map(c=>({...c,images:[]}));
     buildFilters();
     if(pendingFilter){catFilter=pendingFilter;applyFilterSilent(pendingFilter);pendingFilter='';}
     else render();
@@ -990,9 +996,14 @@ async function lookup(){
   if(!code){area.innerHTML='';return;}
   area.innerHTML='<div class="skeleton">'+t['searching']+'</div>';
   try{
+    let o=null;
+    const rpc=await sb.rpc('lookup_order',{p_code:code});
+    if(!rpc.error){o=(rpc.data&&rpc.data[0])||null;}
+    else{
     let {data}=await sb.from('orders').select('*').eq('code',code).limit(1);
-    let o=data&&data[0];
-    if(!o){
+    o=data&&data[0];
+    }
+    if(!o&&rpc.error){
       const r=await sb.from('orders').select('*').order('created_at',{ascending:false}).limit(500);
       o=(r.data||[]).find(x=>(x.code||x.id||'').slice(-5).toUpperCase()===code);
     }
@@ -1010,7 +1021,7 @@ async function lookup(){
     area.innerHTML=
       '<div class="cert">'+
         '<div class="cert-top">'+
-          '<div class="cert-code">#'+esc(o.code||o.id.slice(-5).toUpperCase())+'</div>'+
+          '<div class="cert-code">#'+esc(o.code||String(o.id||'').slice(-5).toUpperCase())+'</div>'+
           '<div class="cert-name">'+esc(o.client)+'</div>'+
           '<div class="cert-badge">'+(SL[o.status]||esc(o.status))+'</div>'+
         '</div>'+

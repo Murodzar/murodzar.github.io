@@ -8,7 +8,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="STL Viewer">
-<!-- Fix 6: stl-manifest.json va stl-sw.js mavjud bo'lmasa xato beradi — o'chirildi -->
+<link rel="manifest" href="/stl-manifest.json">
+<link rel="apple-touch-icon" href="/mg-icon.svg">
 <title>STL Viewer — Murad Jewellery Pro</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
@@ -857,7 +858,8 @@ window.addEventListener('beforeunload',()=>{
 });
 
 /* PWA service worker — faqat stl-sw.js mavjud bo'lsa ishlaydi */
-if('serviceWorker' in navigator)navigator.serviceWorker.register('stl-sw.js').catch(()=>{/* fayl yo'q — xato yashirildi */});
+// Faqat /stl-viewer sahifasini boshqaradi — admin panel service worker'iga tegmaydi
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/stl-sw.js',{scope:'/stl-viewer'}).catch(e=>console.warn('SW:',e));
 </script>
 </body>
 </html>
