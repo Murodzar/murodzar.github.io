@@ -1374,6 +1374,51 @@ async function processImages(files, folder, maxWidth=600, quality=0.45, maxKB=30
   return results.filter(Boolean);
 }
 
+// ===== RASM TANLASH (umumiy) =====
+// Yuklash tugamaguncha saqlash bloklanadi; yuklanmagan rasm jimgina yo'qolmaydi
+let uploadsPending = 0;
+function readDataURL(file) {
+  return new Promise(resolve => {
+    const r = new FileReader();
+    r.onload = ev => resolve(ev.target.result);
+    r.onerror = () => resolve(null);
+    r.readAsDataURL(file);
+  });
+}
+async function addImgs(e, arr, render, folder, maxWidth=600, quality=0.45, maxKB=300) {
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
+  if(!files.length) return;
+  uploadsPending++;
+  try {
+    const previews = await Promise.all(files.map(readDataURL));
+    previews.forEach(p => { if(p) arr.push(p); });
+    render();
+    const urls = await Promise.all(files.map(f => uploadToStorage(f, folder, maxWidth, quality, maxKB)));
+    let failed = 0;
+    previews.forEach((p, i) => {
+      const k = p ? arr.indexOf(p) : -1;
+      if(k < 0) { if(!p && !urls[i]) failed++; else if(!p && urls[i]) arr.push(urls[i]); return; }
+      if(urls[i]) arr[k] = urls[i];
+      else { arr.splice(k, 1); failed++; }
+    });
+    render();
+    if(failed) alert('⚠️ ' + failed + ' ta rasm yuklanmadi. Internetni tekshirib, qayta tanlang.');
+  } finally { uploadsPending--; }
+}
+function uploadsBusy() {
+  if(uploadsPending > 0) { alert('Rasmlar hali yuklanmoqda. Bir necha soniya kutib, qayta bosing.'); return true; }
+  return false;
+}
+// Rasmlari hali bazadan yuklanmagan yozuvni tahrirlashdan oldin rasmlarini olib keladi
+async function ensureImgs(table, item) {
+  if(!item || item._imgs) return;
+  try {
+    const {data, error} = await sb.from(table).select('images').eq('id', item.id).single();
+    if(!error && data) { item.images = data.images || []; item._imgs = true; }
+  } catch(e) { console.error('ensureImgs:', e); }
+}
+
 // ===== IMAGE SAVE GUARD =====
 // Base64 rasmlar DB ga tushmaydi — faqat Storage URL lar saqlanadi
 function safeImgs(arr) {
@@ -1381,13 +1426,16 @@ function safeImgs(arr) {
 }
 
 // ===== TELEGRAM XABAR =====
+// Markdown belgilarini ekranlash: ism/tavsifda _ * ` [ bo'lsa Telegram xabarni rad etardi
+function tgEsc(s) { return String(s==null?'':s).replace(/([_*`\[])/g,'\\$1'); }
 async function sendTelegram(msg) {
   try {
-    await fetch(`https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage`, {
+    const res = await fetch(`https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({chat_id: TG_GROUP_CHAT_ID, text: msg, parse_mode: 'Markdown'})
     });
+    if(!res.ok) console.error('TG xato:', res.status, await res.text());
   } catch(e) { console.log('TG error:', e); }
 }
 
@@ -1607,7 +1655,7 @@ async function loadAllImages() {
         const {data} = await sb.from('orders').select('id,images').in('id',orderIds.slice(i,i+30));
         if(data) data.forEach(row=>{
           const idx=orders.findIndex(o=>o.id===row.id);
-          if(idx>-1) orders[idx].images=row.images||[];
+          if(idx>-1) { orders[idx].images=row.images||[]; orders[idx]._imgs=true; }
         });
       }
       const s1=document.getElementById('admin-orders');
@@ -1621,7 +1669,7 @@ async function loadAllImages() {
       const {data} = await sb.from('catalog').select('id,images').in('id',catIds);
       if(data) data.forEach(row=>{
         const idx=catalog.findIndex(c=>c.id===row.id);
-        if(idx>-1) catalog[idx].images=row.images||[];
+        if(idx>-1) { catalog[idx].images=row.images||[]; catalog[idx]._imgs=true; }
       });
       const s3=document.getElementById('admin-catalog');
       if(s3&&s3.classList.contains('active')) renderCatalog();
@@ -1834,37 +1882,8 @@ function calcRemain() {
 document.getElementById('o-price')?.addEventListener('input',calcRemain);
 document.getElementById('o-oldindan-tolov')?.addEventListener('input',calcRemain);
 
-async function handleOrderImg(e) {
-  const files = Array.from(e.target.files);
-  e.target.value='';
-  for(const file of files) {
-    // Show preview immediately
-    const reader = new FileReader();
-    reader.onload = ev => { orderImgs.push(ev.target.result); renderOrderPreviews(); };
-    reader.readAsDataURL(file);
-  }
-  // Upload to storage in background
-  const urls = await processImages(files, 'orders');
-  if(urls.length) {
-    // Replace last N base64 with storage URLs
-    orderImgs.splice(orderImgs.length - urls.length, urls.length, ...urls);
-    renderOrderPreviews();
-  }
-}
-async function handleCatalogImg(e) {
-  const files = Array.from(e.target.files);
-  e.target.value='';
-  for(const file of files) {
-    const reader = new FileReader();
-    reader.onload = ev => { catalogImgs.push(ev.target.result); renderCatalogPreviews(); };
-    reader.readAsDataURL(file);
-  }
-  const urls = await processImages(files, 'catalog', 1200, 0.78, 800);
-  if(urls.length) {
-    catalogImgs.splice(catalogImgs.length - urls.length, urls.length, ...urls);
-    renderCatalogPreviews();
-  }
-}
+function handleOrderImg(e)   { return addImgs(e, orderImgs,   renderOrderPreviews,   'orders'); }
+function handleCatalogImg(e) { return addImgs(e, catalogImgs, renderCatalogPreviews, 'catalog', 1200, 0.78, 800); }
 function renderOrderPreviews()  { renderImgPreviews('order-img-previews',  orderImgs,  'delOrderImg'); }
 function renderCatalogPreviews(){ renderImgPreviews('catalog-img-previews', catalogImgs, 'delCatalogImg'); }
 function delOrderImg(i)   { orderImgs.splice(i,1);   renderOrderPreviews(); }
@@ -1879,9 +1898,10 @@ function renderImgPreviews(cid, imgs, delFnName) {
 }
 
 // ===== ORDERS =====
-function openOrderModal(id=null) {
-  editingOrderId=id; orderImgs=[];
+async function openOrderModal(id=null) {
   const o=id?orders.find(x=>x.id===id):null;
+  if(o) await ensureImgs('orders', o);
+  editingOrderId=id; orderImgs=[];
   document.getElementById('order-modal-title').textContent=id?'Buyurtmani tahrirlash':'Yangi buyurtma';
   document.getElementById('o-client').value=o?.client||'';
   initPhone('o-phone', o?.phone);
@@ -1913,6 +1933,7 @@ async function saveOrder() {
   const client = document.getElementById('o-client').value.trim();
   const desc = document.getElementById('o-desc').value.trim();
   const metal = document.getElementById('o-metal-type').value;
+  if(uploadsBusy()) return;
   if(!client) { alert('Mijoz ismi majburiy!'); return; }
   if(!desc) { alert('Buyum tavsifi majburiy!'); return; }
   if(!metal) { alert('Metall turini tanlang!'); return; }
@@ -1957,6 +1978,7 @@ async function saveOrder() {
 
     if(editingOrderId) {
       data.id = editingOrderId;
+      if(!orders.find(x => x.id === editingOrderId)?._imgs && !data.images.length) delete data.images;
       await dbSave('orders', data);
       const i = orders.findIndex(x => x.id === editingOrderId);
       if(i > -1) orders[i] = {...orders[i], ...data};
@@ -1965,8 +1987,8 @@ async function saveOrder() {
       data.code = shortCode();
       data.created_at = new Date().toISOString();
       await dbSave('orders', data);
-      orders.unshift(data);
-      try { sendTelegram('Yangi buyurtma: ' + data.client + ' | ' + (data.metal_type||'')); } catch(e) {}
+      orders.unshift({...data, _imgs:true});
+      try { sendTelegram('Yangi buyurtma: ' + tgEsc(data.client) + ' | ' + tgEsc(data.metal_type||'')); } catch(e) {}
       showSmsToast(data.id);
     }
 
@@ -2001,10 +2023,10 @@ async function changeStatus(id,status) {
     await dbSave('orders',{id,status,updated_at:o.updated_at});
     // Tayyor bo'lganda xabar
     if(status==='tayyor') {
-      const metal = o.metal_type ? ` | ${o.metal_type}` : '';
+      const metal = o.metal_type ? ` | ${tgEsc(o.metal_type)}` : '';
       const gram = o.metal_gram ? ` ${o.metal_gram}g` : '';
       const remain = o.remain ? `\n💰 Qoldiq: ${Number(o.remain).toLocaleString()} som` : '';
-      const msg = `✅ *Buyurtma Tayyor!*\n\n👤 *${o.client}*${metal}${gram}\n📞 ${o.phone||'—'}\n📦 ${o.description||''}${remain}\n🔑 Kod: ${o.code||o.id.slice(-5)}\n\nMijozga xabar bering!`;
+      const msg = `✅ *Buyurtma Tayyor!*\n\n👤 *${tgEsc(o.client)}*${metal}${gram}\n📞 ${tgEsc(o.phone||'—')}\n📦 ${tgEsc(o.description||'')}${remain}\n🔑 Kod: ${o.code||o.id.slice(-5)}\n\nMijozga xabar bering!`;
       sendTelegram(msg);
     }
     // Topshirildi - arxivga o'tadi
@@ -2089,9 +2111,10 @@ function openViewerStr(orderId,idx) {
 }
 
 // ===== CATALOG =====
-function openCatalogModal(id=null) {
-  editingCatalogId=id; catalogImgs=[];
+async function openCatalogModal(id=null) {
   const item=id?catalog.find(x=>x.id===id):null;
+  if(item) await ensureImgs('catalog', item);
+  editingCatalogId=id; catalogImgs=[];
   document.getElementById('catalog-modal-title').textContent=id?'Buyumni tahrirlash':'Yangi buyum';
   document.getElementById('c-name').value=item?.name||'';
   document.getElementById('c-cat').value=item?.category||'Erkaklar';
@@ -2105,6 +2128,7 @@ function openCatalogModal(id=null) {
 async function saveCatalog() {
   const name=document.getElementById('c-name').value.trim();
   if(!name){alert('Buyum nomi majburiy!');return;}
+  if(uploadsBusy()) return;
   const data={
     name, category:document.getElementById('c-cat').value,
     metal:document.getElementById('c-metal').value,
@@ -2115,6 +2139,7 @@ async function saveCatalog() {
   try {
     if(editingCatalogId){
       data.id=editingCatalogId;
+      if(!catalog.find(x=>x.id===editingCatalogId)?._imgs && !data.images.length) delete data.images;
       await dbSave('catalog',data);
       const i=catalog.findIndex(x=>x.id===editingCatalogId);
       catalog[i]={...catalog[i],...data};
@@ -2122,7 +2147,7 @@ async function saveCatalog() {
       data.id=uid();
       data.created_at=new Date().toISOString();
       await dbSave('catalog',data);
-      catalog.unshift(data);
+      catalog.unshift({...data, _imgs:true});
     }
     renderCatalog(); updateStats(); closeModal('catalog-modal');
   } catch(e) {
@@ -2368,7 +2393,7 @@ async function saveBulkCatalog() {
       created_at:new Date().toISOString(),
       updated_at:new Date().toISOString()
     };
-    try{await dbSave('catalog',data);catalog.unshift(data);ok++;}
+    try{await dbSave('catalog',data);catalog.unshift({...data,_imgs:true});ok++;}
     catch(e){console.error('bulk save:',e);fail++;}
   }
   renderCatalog();updateStats();
@@ -2476,9 +2501,13 @@ async function saveNote() {
   const body=document.getElementById('n-body').value.trim();
   if(!title||!body){alert('Sarlavha va matn majburiy!');return;}
   const data={id:uid(),title,body,type:document.getElementById('n-type').value,created_at:new Date().toISOString()};
-  await dbSave('notes',data);
-  notes.unshift(data);
-  renderNotes(); closeModal('note-modal');
+  try {
+    await dbSave('notes',data);
+    notes.unshift(data);
+    renderNotes(); closeModal('note-modal');
+  } catch(e) {
+    alert('❌ Saqlashda xato:\n' + e.message);
+  }
 }
 async function deleteNote(id) {
   if(!confirm("Ochirasizmi?")) return;
@@ -2522,7 +2551,7 @@ async function loadRemont() {
         const {data:d2}=await sb.from('remont').select('id,images').in('id',ids.slice(i,i+30));
         if(d2) d2.forEach(row=>{
           const idx=remont.findIndex(r=>r.id===row.id);
-          if(idx>-1) remont[idx].images=row.images||[];
+          if(idx>-1) { remont[idx].images=row.images||[]; remont[idx]._imgs=true; }
         });
       }
       const sec=document.getElementById('admin-remont');
@@ -2531,9 +2560,10 @@ async function loadRemont() {
   } catch(e){remont=[];renderRemont();}
 }
 
-function openRemontModal(id=null) {
-  editingRemontId=id; remontImgs=[];
+async function openRemontModal(id=null) {
   const r=id?remont.find(x=>x.id===id):null;
+  if(r) await ensureImgs('remont', r);
+  editingRemontId=id; remontImgs=[];
   document.getElementById('remont-modal-title').textContent=id?'Remontni tahrirlash':'Yangi remont';
   document.getElementById('r-client').value=r?.client||'';
   document.getElementById('r-phone').value=r?.phone||'';
@@ -2548,20 +2578,7 @@ function openRemontModal(id=null) {
   openModal('remont-modal');
 }
 
-async function handleRemontImg(e) {
-  const files = Array.from(e.target.files);
-  e.target.value='';
-  for(const file of files) {
-    const reader = new FileReader();
-    reader.onload = ev => { remontImgs.push(ev.target.result); renderRemontPreviews(); };
-    reader.readAsDataURL(file);
-  }
-  const urls = await processImages(files, 'remont');
-  if(urls.length) {
-    remontImgs.splice(remontImgs.length - urls.length, urls.length, ...urls);
-    renderRemontPreviews();
-  }
-}
+function handleRemontImg(e) { return addImgs(e, remontImgs, renderRemontPreviews, 'remont'); }
 function renderRemontPreviews() { renderImgPreviews('remont-img-previews', remontImgs, 'delRemontImg'); }
 function delRemontImg(i) { remontImgs.splice(i,1); renderRemontPreviews(); }
 
@@ -2569,6 +2586,7 @@ async function saveRemont() {
   const client=document.getElementById('r-client').value.trim();
   const item=document.getElementById('r-item').value.trim();
   if(!client||!item){alert('Mijoz ismi va buyum turi majburiy!');return;}
+  if(uploadsBusy()) return;
   const data={
     client, item,
     phone:document.getElementById('r-phone').value.trim(),
@@ -2583,6 +2601,7 @@ async function saveRemont() {
   try {
     if(editingRemontId){
       data.id=editingRemontId;
+      if(!remont.find(x=>x.id===editingRemontId)?._imgs && !data.images.length) delete data.images;
       await dbSave('remont',data);
       const i=remont.findIndex(x=>x.id===editingRemontId);
       remont[i]={...remont[i],...data};
@@ -2590,7 +2609,7 @@ async function saveRemont() {
       data.id=uid();
       data.created_at=new Date().toISOString();
       await dbSave('remont',data);
-      remont.unshift(data);
+      remont.unshift({...data, _imgs:true});
     }
     renderRemont(); closeModal('remont-modal');
   } catch(e) {
@@ -2824,24 +2843,7 @@ function calcXaridTotal() {
   document.getElementById('x-total').value = gram && price ? Math.round(gram*price) : '';
 }
 
-async function handleXaridImg(e) {
-  const files = Array.from(e.target.files);
-  e.target.value = '';
-  // Preview ko'rsatish
-  for(const file of files) {
-    const reader = new FileReader();
-    reader.onload = ev => { xaridImgs.push(ev.target.result); renderXaridPreviews(); };
-    reader.readAsDataURL(file);
-  }
-  // Storage ga yuklash
-  try {
-    const urls = await processImages(files, 'xarid', 400, 0.5);
-    if(urls.length) {
-      xaridImgs.splice(xaridImgs.length - urls.length, urls.length, ...urls);
-      renderXaridPreviews();
-    }
-  } catch(e) { console.error('xarid img:', e); }
-}
+function handleXaridImg(e) { return addImgs(e, xaridImgs, renderXaridPreviews, 'xarid', 400, 0.5); }
 function renderXaridPreviews() { renderImgPreviews('xarid-img-previews', xaridImgs, 'delXaridImg'); }
 function delXaridImg(i) { xaridImgs.splice(i,1); renderXaridPreviews(); }
 
@@ -2905,6 +2907,7 @@ async function saveXarid() {
   if(!passport){alert('Pasport seriyasi majburiy!');return;}
   if(!metalType){alert('Tillo turini tanlang!');return;}
   if(!gram){alert('Ogirlikni kiriting!');return;}
+  if(uploadsBusy()) return;
 
   const btn = document.querySelector('#xarid-modal .btn-gold');
   btn.textContent='Saqlanmoqda...'; btn.disabled=true;
@@ -3033,6 +3036,7 @@ function printXarid(id) {
   const x = xaridList.find(i=>i.id===id);
   if(!x) return;
   const win = window.open('','_blank');
+  if(!win){alert('Popup bloklangan!');return;}
   win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
   <style>
     body{font-family:'Georgia',serif;max-width:400px;margin:20px auto;color:#1a1410;}
@@ -3204,17 +3208,7 @@ function calcQarzQoldiq() {
   document.getElementById('q-qoldiq').value=Math.max(0,total-tolangan)||'';
 }
 
-async function handleQarzImg(e){
-  const files=Array.from(e.target.files);
-  e.target.value='';
-  for(const file of files){
-    const reader=new FileReader();
-    reader.onload=ev=>{qarzImgs.push(ev.target.result);renderQarzPreviews();};
-    reader.readAsDataURL(file);
-  }
-  const urls=await processImages(files,'qarz');
-  if(urls.length){qarzImgs.splice(qarzImgs.length-urls.length,urls.length,...urls);renderQarzPreviews();}
-}
+function handleQarzImg(e){ return addImgs(e, qarzImgs, renderQarzPreviews, 'qarz'); }
 function renderQarzPreviews(){ renderImgPreviews('qarz-img-previews', qarzImgs, 'delQarzImg'); }
 function delQarzImg(i){ qarzImgs.splice(i,1); renderQarzPreviews(); }
 
@@ -3253,6 +3247,7 @@ async function saveQarz(){
   if(!passport){alert('Pasport majburiy!');return;}
   if(!metal){alert('Tillo turini tanlang!');return;}
   if(!gram){alert('Gramni kiriting!');return;}
+  if(uploadsBusy()) return;
   const btn=document.querySelector('#qarz-modal .btn-gold');
   btn.textContent='Saqlanmoqda...';btn.disabled=true;
   const data={name,phone,passport,date:document.getElementById('q-date').value||localDate(),metal,gram,qiymat:parseFloat(document.getElementById('q-qiymat').value)||null,total:parseFloat(document.getElementById('q-total').value)||null,tolandan:parseFloat(document.getElementById('q-tolangan').value)||null,qoldiq:parseFloat(document.getElementById('q-qoldiq').value)||null,return_date:document.getElementById('q-return-date').value||null,status:document.getElementById('q-status').value,note:document.getElementById('q-note').value.trim(),images:safeImgs(qarzImgs),signature:getQarzSig(),updated_at:new Date().toISOString()};

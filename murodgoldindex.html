@@ -659,7 +659,7 @@ footer{background:var(--ink);color:rgba(255,255,255,.5);padding:48px 0 28px;}
       </div>
     </div>
     <div class="footer-bottom">
-      <p>© 2025 Murad Jewellery · Tilla Dokon G'allaorol · Zargar Jizzax · Yetkazib berish: Samarqand · Toshkent · Butun O'zbekiston</p>
+      <p>© 2026 Murad Jewellery · Tilla Dokon G'allaorol · Zargar Jizzax · Yetkazib berish: Samarqand · Toshkent · Butun O'zbekiston</p>
       <p style="font-size:10px;color:rgba(255,255,255,.2);margin-top:6px;">Tilla dokon · Oltin dokon Jizzax · Zargar Samarqand · Zargar Toshkent · Tilla buyurtma online · Oltin buyurtma online · Ювелир Галлаорол · Ювелир Джизак · Ювелир Самарканд · Ювелир Ташкент · Доставка по Узбекистану</p>
       <div class="f-social">
         <a href="https://t.me/zaruzb" target="_blank" rel="noopener" title="Telegram">✈️</a>
@@ -743,7 +743,7 @@ const TRANS={
     'insta-banner-a':"Instagram'da kuzating →",
     'contact-eyebrow':'Aloqa','contact-h2':"Bizga <em style=\"font-style:italic;color:var(--gold-deep);\">yozing</em>",
     'phone-lbl':'📞 Telefon','social-lbl':'🌐 Ijtimoiy tarmoqlar','addr-lbl':'📍 Manzil va vaqt',
-    'addr1':'<span class="ic">📍</span>Jizzax viloyati, G\'allaorol tumani',
+    'addr1':'<span class="ic">📍</span>Jizzax viloyati, G\'allaorol — sotuv ofisi va atelye',
     'addr2':'<span class="ic">🕒</span>Har kuni 10:00 – 19:00',
     'addr3':'<span class="ic">🚚</span>Respublika bo\'ylab yetkazib berish',
     'cta-h3':'Buyurtma berishga tayyormisiz?',
@@ -926,10 +926,11 @@ function buildFilters(){
   const hasKumush=catalog.some(c=>(c.metal||'').toLowerCase().includes('kumush'));
   const f=document.getElementById('filters');
   const allLabel=TRANS[currentLang]['filter-all'];
-  let html='<button class="chip on" onclick="setFilter(\'hammasi\',this)">'+allLabel+'</button>';
-  cats.forEach(t=>{html+='<button class="chip" onclick="setFilter(\'cat:'+esc(t)+'\',this)">'+esc(t)+'</button>';});
-  if(hasKumush)html+='<button class="chip" onclick="setFilter(\'metal:kumush\',this)">Kumush</button>';
+  let html='<button class="chip on" data-f="hammasi" onclick="setFilter(this.dataset.f,this)">'+allLabel+'</button>';
+  cats.forEach(t=>{html+='<button class="chip" data-f="cat:'+esc(t)+'" onclick="setFilter(this.dataset.f,this)">'+esc(t)+'</button>';});
+  if(hasKumush)html+='<button class="chip" data-f="metal:kumush" onclick="setFilter(this.dataset.f,this)">Kumush</button>';
   f.innerHTML=html;
+  f.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c.dataset.f===catFilter));
 }
 
 function setFilter(t,el){
@@ -943,8 +944,7 @@ function setFilter(t,el){
 function applyFilterSilent(t){
   catFilter=t||'hammasi';
   document.querySelectorAll('#filters .chip').forEach(c=>{
-    const fn=c.getAttribute('onclick')||'';
-    c.classList.toggle('on',fn.includes("'"+t+"'")||(!t&&fn.includes('hammasi')));
+    c.classList.toggle('on',c.dataset.f===catFilter);
   });
   render();
 }
@@ -961,7 +961,7 @@ function render(){
   g.innerHTML=list.map(it=>{
     const imgs=it.images||[];const main=imgs[0]||'';const pr=proba(it.metal);
     const imgsJson=JSON.stringify(imgs).replace(/"/g,'&quot;');
-    const safeId=esc(it.id);const safeName=esc(it.name).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+    const safeId=esc(it.id);
     return '<div class="card">'+
       '<div class="niche" onclick="lbOpen('+imgsJson+',0)">'+
         (main?'<img src="'+esc(main)+'" loading="lazy" decoding="async" alt="'+esc(it.name)+'">':'<div class="none">◇</div>')+
@@ -973,7 +973,7 @@ function render(){
           '<span class="tag">'+esc(it.item_type||it.category||'')+'</span>'+
           (pr?'<span class="punch">'+pr+'°</span>':(it.metal?'<span class="tag">'+esc(it.metal)+'</span>':''))+
         '</div>'+
-        '<button class="cbtn" onclick="event.stopPropagation();openOrd(\''+safeName+'\')">'+ btnTxt+'</button>'+
+        '<button class="cbtn" data-name="'+esc(it.name)+'" onclick="event.stopPropagation();openOrd(this.dataset.name)">'+ btnTxt+'</button>'+
       '</div>'+
     '</div>';
   }).join('');
@@ -1070,7 +1070,6 @@ function renderProduct(it){
     '<div class="m-thumb'+(i===0?' on':'')+'" onclick="mThumb(this,'+i+')"><img src="'+esc(s)+'" loading="lazy"></div>'
   ).join('')+'</div>':'';
   const descHtml=it.description?'<p class="m-desc">'+esc(it.description)+'</p>':'';
-  const safeName=esc(it.name).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
   document.getElementById('m-wrap').innerHTML=
     '<div class="m-imgs">'+
       '<button class="m-back" onclick="goBackToKat()">'+backLbl+'</button>'+
@@ -1084,7 +1083,7 @@ function renderProduct(it){
       '<h1 class="m-name">'+esc(it.name)+'</h1>'+
       (tags.length?'<div class="m-tags">'+tags.join('')+'</div>':'')+
       descHtml+
-      '<button class="btn-dark m-cta" style="width:100%;justify-content:center;" onclick="openOrd(\''+safeName+'\')">'+ t['cbtn-txt']+'</button>'+
+      '<button class="btn-dark m-cta" style="width:100%;justify-content:center;" data-name="'+esc(it.name)+'" onclick="openOrd(this.dataset.name)">'+ t['cbtn-txt']+'</button>'+
     '</div>';
 }
 
