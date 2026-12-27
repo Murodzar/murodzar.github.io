@@ -1430,20 +1430,17 @@ function safeImgs(arr) {
 // Markdown belgilarini ekranlash: ism/tavsifda _ * ` [ bo'lsa Telegram xabarni rad etardi
 function tgEsc(s) { return String(s==null?'':s).replace(/([_*`\[])/g,'\\$1'); }
 // Serverdagi funksiyalar (tg-send, ai-katalog, ai-group) faqat admin va ustani o'tkazadi: kirgan foydalanuvchi kaliti qo'shiladi
-async function fnHeaders(isJson = true) {
+async function fnHeaders() {
   const {data: s} = await sb.auth.getSession();
-  return Object.assign({apikey: SUPABASE_KEY, Authorization: 'Bearer ' + (s?.session?.access_token || SUPABASE_KEY)},
-    isJson ? {'Content-Type': 'application/json'} : {});
+  return {'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + (s?.session?.access_token || SUPABASE_KEY)};
 }
 // Telegramga faqat serverdagi tg-send funksiyasi orqali yuboriladi: bot tokeni brauzerga chiqmaydi.
-// body: oddiy obyekt (JSON) yoki FormData (fayl yuborish uchun)
 async function tgCall(method, body) {
-  const isForm = body instanceof FormData;
   try {
     const res = await fetch(TG_FUNC_URL + '?method=' + method, {
       method: 'POST',
-      headers: await fnHeaders(!isForm),
-      body: isForm ? body : JSON.stringify(body)
+      headers: await fnHeaders(),
+      body: JSON.stringify(body)
     });
     return await res.json().catch(() => ({ok:false, description:'HTTP ' + res.status}));
   } catch(e) {
@@ -1564,7 +1561,6 @@ window.addEventListener('popstate', function(e) {
 
 // ===== CONFIG =====
 const TG_GROUP_CHAT_ID = '-1003998737387';
-const TG_BACKUP_CHAT_ID = '244117895';
 // AI katalog Edge Function manzili (deploy qilingach to'ldiring)
 const AI_FUNC_URL = 'https://rztbawzfeqqtpbifkgjd.supabase.co/functions/v1/ai-katalog';
 const AI_GROUP_URL = 'https://rztbawzfeqqtpbifkgjd.supabase.co/functions/v1/ai-group';
@@ -3491,28 +3487,14 @@ async function importBackup(event) {
   event.target.value = '';
 }
 
+// Nusxani serverning o'zi yig'ib, Telegramga yuboradi (tg-send, backup): telefon katta faylni yuklab-jo'natmaydi
 async function exportBackup() {
   const btn = document.querySelector('[onclick="exportBackup()"]');
   if(btn) { btn.textContent = '...'; btn.disabled = true; }
   try {
-    const tables = ['orders','remont','xarid','qarz','catalog','notes'];
-    const res = await Promise.all(tables.map(t => fetchAll(t)));
-    const bad = res.findIndex(r => r.error);
-    if(bad > -1) throw new Error(tables[bad] + ': ' + res[bad].error.message);
-    const [o, r, x, q, c, n] = res.map(r => r.data || []);
-    const date = new Date().toISOString().slice(0,10);
-    const backup = { exported_at: new Date().toISOString(), version: '1.0',
-      data: { orders: o, remont: r, xarid: x, qarz: q, catalog: c, notes: n } };
-    const json = JSON.stringify(backup, null, 2);
-    const blob = new Blob([json], {type: 'application/json'});
-    const filename = 'murad-jewellery-backup-' + date + '.json';
-    const fd = new FormData();
-    fd.append('chat_id', TG_BACKUP_CHAT_ID);
-    fd.append('document', blob, filename);
-    fd.append('caption', '💾 Murad Jewellery Backup\n📅 ' + date + '\n\n📦 Buyurtmalar: ' + o.length + '\n🔧 Remont: ' + r.length + '\n🥇 Xarid: ' + x.length + '\n💰 Qarz: ' + q.length + '\n🏺 Katalog: ' + c.length);
-    const result = await tgCall('sendDocument', fd);
-    if(result.ok) { alert('Backup Telegram Saved Messages ga yuborildi!'); }
-    else { throw new Error(result.description || 'Telegram xato'); }
+    const result = await tgCall('backup', {});
+    if(!result.ok) throw new Error(result.description || 'Telegram xato');
+    alert("Nusxa Telegram'ga yuborildi. Bot bilan chatingizni oching.");
   } catch(e) { alert('Xato: ' + e.message); }
   finally { if(btn) { btn.textContent = '📥 Backup'; btn.disabled = false; } }
 }
