@@ -1,5 +1,7 @@
 # Bazani va Telegram tokenni yopish
 
+**Holat (2026-12-27): 1–4-qadamlar bajarildi, 5-qadam qoldi.** Quyidagilar qayta kerak bo'lsa, yo'riqnoma.
+
 Ilova va sayt kodi tayyor: baza yopilishidan oldin ham, keyin ham ishlaydi.
 Tartibni buzmang.
 
@@ -38,7 +40,9 @@ Token ochiq kodda va GitHub tarixida turibdi, shuning uchun uni albatta almashti
 3. Supabase → Edge Functions → yangi funksiya `tg-send` →
    `functions/tg-send/index.ts` kodi → Deploy.
 4. Edge Functions → Secrets: `TG_BOT_TOKEN` = yangi token.
-5. `index.html` da `TG_BOT_TOKEN` qatori `''` qilinadi.
+
+`index.html` da token yo'q: ilova Telegramga faqat `tg-send` orqali yozadi, u faqat admin va ustani o'tkazadi.
+Funksiya o'rnatilganda "Verify JWT" o'chirilgan bo'ladi, kirishni kodning o'zi tekshiradi.
 
 ## 5. AI funksiyalari
 `ai-katalog` hozir kalitsiz ham javob beradi: begona odam uni ishlatib, hisobdan pul yechishi mumkin.

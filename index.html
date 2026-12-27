@@ -1429,7 +1429,7 @@ function safeImgs(arr) {
 // ===== TELEGRAM XABAR =====
 // Markdown belgilarini ekranlash: ism/tavsifda _ * ` [ bo'lsa Telegram xabarni rad etardi
 function tgEsc(s) { return String(s==null?'':s).replace(/([_*`\[])/g,'\\$1'); }
-// Avval serverdagi tg-send funksiyasi (token serverda), u hali o'rnatilmagan bo'lsa — eski yo'l.
+// Telegramga faqat serverdagi tg-send funksiyasi orqali yuboriladi: bot tokeni brauzerga chiqmaydi.
 // body: oddiy obyekt (JSON) yoki FormData (fayl yuborish uchun)
 async function tgCall(method, body) {
   const isForm = body instanceof FormData;
@@ -1441,16 +1441,11 @@ async function tgCall(method, body) {
         isForm ? {} : {'Content-Type': 'application/json'}),
       body: isForm ? body : JSON.stringify(body)
     });
-    const j = await res.json().catch(() => ({ok:false, description:'HTTP ' + res.status}));
-    if(res.ok || !TG_BOT_TOKEN) return j;
-  } catch(e) { console.warn('tg-send funksiyasi ishlamadi:', e); }
-  if(!TG_BOT_TOKEN) return {ok:false, description:'tg-send funksiyasi ishlamadi'};
-  const res = await fetch('https://api.telegram.org/bot' + TG_BOT_TOKEN + '/' + method, {
-    method: 'POST',
-    headers: isForm ? {} : {'Content-Type': 'application/json'},
-    body: isForm ? body : JSON.stringify(body)
-  });
-  return await res.json();
+    return await res.json().catch(() => ({ok:false, description:'HTTP ' + res.status}));
+  } catch(e) {
+    console.warn('tg-send funksiyasi ishlamadi:', e);
+    return {ok:false, description:"Telegram xizmati javob bermadi, internetni tekshiring"};
+  }
 }
 async function sendTelegram(msg) {
   try {
@@ -1566,8 +1561,6 @@ window.addEventListener('popstate', function(e) {
 // ===== CONFIG =====
 const ADMIN_PIN_HASH = 'dcc83dd4bead47680ef7aca4f9038763970dca33cf9d5c6a024a8ed6e883a907';
 const USTA_PIN_HASH  = '98a866b9a7dcd16abe14a6960bea8aa8c48ee8f5e856bda2c838e50c07ffb7e8';
-// DIQQAT: tg-send funksiyasi o'rnatilgach bu qatorni '' qiling va tokenni BotFather'da yangilang.
-const TG_BOT_TOKEN = '8535445836:AAHkniWDqi25cLPDutKQY5valMv_naeQ1PI';
 const TG_GROUP_CHAT_ID = '-1003998737387';
 const TG_BACKUP_CHAT_ID = '244117895';
 // AI katalog Edge Function manzili (deploy qilingach to'ldiring)
