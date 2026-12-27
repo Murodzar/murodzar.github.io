@@ -1,37 +1,45 @@
-# Bazani va Telegram tokenni yopish — qadamlar
+# Bazani va Telegram tokenni yopish
 
-Kod tayyor va hozirgi holatda ham ishlaydi. Quyidagi qadamlar Supabase va Telegram'da
-qo'lda bajariladi. **Tartibni buzmang.**
+Ilova va sayt kodi tayyor: baza yopilishidan oldin ham, keyin ham ishlaydi.
+Tartibni buzmang.
 
-## 1. Panel foydalanuvchilarini yaratish
-Supabase → Authentication → Users → **Add user → Create new user**
-("Auto Confirm User" belgilansin):
+## 1. Ikki foydalanuvchi
+Supabase → Authentication → Users → **Add user → Create new user**,
+"Auto Confirm User" belgilansin:
 
-| Email | Parol |
-|---|---|
-| `admin@murodgold.com` | admin panel paroli (hozir kiritadiganingiz) |
-| `usta@murodgold.com`  | usta paroli |
+- `admin@murodgold.com`
+- `usta@murodgold.com`
 
-Parol kamida 6 belgi bo'lishi kerak. Qisqa bo'lsa — avval panel parolini almashtiring.
+Parol **yangi** bo'lsin, kamida 10 belgi, ikkisiga ikki xil. Eski panel parollarini
+ishlatmang: ularning izi ochiq kodda turibdi. Baza yopilgach eski parollar o'zi
+ishlamay qoladi, panelga shu yangi parol bilan kiriladi.
 
-Tekshirish: panelga kirib, brauzer konsolida `Supabase Auth:` xatosi chiqmasligi kerak.
+## 2. Eslatma botining kaliti
+Bazani yopishdan oldin almashtiring, aks holda kunlik eslatma va haftalik nusxa to'xtaydi.
+GitHub → `murodzar-reminder` → Settings → Secrets and variables → Actions →
+`SUPABASE_KEY` = Supabase → Project Settings → API Keys dagi **secret** kalit.
+Bu kalitni boshqa hech qayerga yozmang va hech kimga bermang.
 
-## 2. Bazani yopish
-Supabase → SQL Editor → `security.sql` faylini to'liq qo'yib **Run**.
-Keyin: sayt katalogi va "Buyurtmamni kuzatish" ishlashini, panelda hamma narsa
-ko'rinishini tekshiring.
+## 3. Bazani yopish
+Supabase → SQL Editor → `security.sql` ni to'liq qo'yib **Run**.
+Natijada hamma qatorda "yopiq", `catalog` da "faqat ko'rish" chiqishi kerak.
+1-qadam bajarilmagan bo'lsa, SQL o'zi to'xtaydi va hech narsa o'zgarmaydi.
 
-## 3. Eslatma botining kaliti
-Bot endi oddiy kalit bilan bazani o'qiy olmaydi. GitHub → `murodzar-reminder` →
-Settings → Secrets → Actions → `SUPABASE_KEY` ni **service_role / secret** kalitga
-almashtiring (Supabase → Project Settings → API Keys). Bu kalitni hech qayerga
-yozmang va hech kimga bermang.
+Keyin tekshiring: panel yangi parol bilan ochiladi, murodgold.com da katalog va
+"Buyurtmam" ishlaydi.
 
-## 4. Telegram tokenini serverga ko'chirish
-1. Telegram → @BotFather → `/revoke` → botni tanlang → **yangi token** oling
-   (eski token GitHub tarixida qolgan, uni albatta bekor qilish kerak).
-2. Supabase → Edge Functions → yangi funksiya **`tg-send`** →
-   `functions/tg-send/index.ts` kodini qo'ying → Deploy.
-3. Edge Functions → Secrets: `TG_BOT_TOKEN` = yangi token.
-4. GitHub `murodzar-reminder` → Secrets: `BOT_TOKEN` = yangi token.
-5. `index.html` da `const TG_BOT_TOKEN = '...'` qatorini `const TG_BOT_TOKEN = '';` qiling.
+Qo'shimcha: Authentication → Sign In / Providers da "Allow new users to sign up" ni o'chiring.
+
+## 4. Telegram token
+Token ochiq kodda va GitHub tarixida turibdi, shuning uchun uni albatta almashtirish kerak.
+
+1. Telegram → @BotFather → `/revoke` → botni tanlang → yangi token.
+2. GitHub `murodzar-reminder` → Secrets: `BOT_TOKEN` = yangi token.
+3. Supabase → Edge Functions → yangi funksiya `tg-send` →
+   `functions/tg-send/index.ts` kodi → Deploy.
+4. Edge Functions → Secrets: `TG_BOT_TOKEN` = yangi token.
+5. `index.html` da `TG_BOT_TOKEN` qatori `''` qilinadi.
+
+## 5. AI funksiyalari
+`ai-katalog` hozir kalitsiz ham javob beradi: begona odam uni ishlatib, hisobdan pul yechishi mumkin.
+Baza yopilgach unga ham faqat panel foydalanuvchisi kira oladigan qilinadi.
