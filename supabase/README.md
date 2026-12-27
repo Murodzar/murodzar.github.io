@@ -1,6 +1,6 @@
 # Bazani va Telegram tokenni yopish
 
-**Holat (2026-12-27): 1–4-qadamlar bajarildi, 5-qadam qoldi.** Quyidagilar qayta kerak bo'lsa, yo'riqnoma.
+**Holat (2026-12-27): 1–5-qadamlar bajarildi.** Quyidagilar qayta kerak bo'lsa, yo'riqnoma.
 
 Ilova va sayt kodi tayyor: baza yopilishidan oldin ham, keyin ham ishlaydi.
 Tartibni buzmang.
@@ -13,8 +13,7 @@ Supabase → Authentication → Users → **Add user → Create new user**,
 - `usta@murodgold.com`
 
 Parol **yangi** bo'lsin, kamida 10 belgi, ikkisiga ikki xil. Eski panel parollarini
-ishlatmang: ularning izi ochiq kodda turibdi. Baza yopilgach eski parollar o'zi
-ishlamay qoladi, panelga shu yangi parol bilan kiriladi.
+ishlatmang: ularning izi GitHub tarixida qolgan. Panelga faqat shu yangi parollar bilan kiriladi.
 
 ## 2. Eslatma botining kaliti
 Bazani yopishdan oldin almashtiring, aks holda kunlik eslatma va haftalik nusxa to'xtaydi.
@@ -45,5 +44,6 @@ Token ochiq kodda va GitHub tarixida turibdi, shuning uchun uni albatta almashti
 Funksiya o'rnatilganda "Verify JWT" o'chirilgan bo'ladi, kirishni kodning o'zi tekshiradi.
 
 ## 5. AI funksiyalari
-`ai-katalog` hozir kalitsiz ham javob beradi: begona odam uni ishlatib, hisobdan pul yechishi mumkin.
-Baza yopilgach unga ham faqat panel foydalanuvchisi kira oladigan qilinadi.
+`ai-katalog` va `ai-group` ham faqat admin va ustani o'tkazadi, aks holda begona odam ularni
+ishlatib, Anthropic hisobidan pul yechishi mumkin edi. Kodlari `functions/` papkasida.
+Uchala funksiya "Verify JWT" o'chirilgan holda o'rnatiladi: kirishni kodning o'zi tekshiradi.
